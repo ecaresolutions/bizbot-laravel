@@ -1,0 +1,38 @@
+{
+    "name": "bizbot/laravel-bizbot",
+    "description": "Laravel package for BizBot – Send WhatsApp and SMS messages via the BizBot API.",
+    "type": "library",
+    "license": "MIT",
+    "keywords": [
+        "laravel",
+        "bizbot",
+        "whatsapp",
+        "sms",
+        "notification"
+    ],
+    "authors": [
+        {
+            "name": "Mostafizur Rahman",
+            "homepage": "https://withfizz.com"
+        }
+    ],
+    "require": {
+        "php": "^7.4|^8.0",
+        "guzzlehttp/guzzle": "^7.0",
+        "illuminate/support": "^9.0|^10.0|^11.0|^12.0"
+    },
+    "autoload": {
+        "psr-4": {
+            "Bizbot\\": "src/"
+        }
+    },
+    "extra": {
+        "laravel": {
+            "providers": [
+                "Bizbot\\BizbotServiceProvider"
+            ]
+        }
+    },
+    "minimum-stability": "stable",
+    "prefer-stable": true
+}
