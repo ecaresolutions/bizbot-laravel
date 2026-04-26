@@ -31,10 +31,13 @@ BIZBOT_API_URL=https://api.bizbot.one
 BIZBOT_API_KEY=your_bizbot_api_key_here
 BIZBOT_CHANNEL_GUID=your_channel_guid_here
 
-# SMS Provider: bulksmsbd or greenweb
-BIZBOT_SMS_PROVIDER=bulksmsbd
-BIZBOT_SMS_API_KEY=your_sms_api_key_here
+# Ecare SMS API
+BIZBOT_SMS_BASE_URL=https://send.ecaresms.com
+BIZBOT_SMS_SEND_PATH=/api/v3/sms/send
+BIZBOT_SMS_HTTP_SEND_PATH=/api/http/sms/send
+BIZBOT_SMS_API_TOKEN=your_ecare_sms_api_token_here
 BIZBOT_SMS_SENDER_ID=YourSenderId
+BIZBOT_SMS_TYPE=plain
 
 # HTTP timeouts
 BIZBOT_TIMEOUT=15

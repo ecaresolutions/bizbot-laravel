@@ -7,7 +7,7 @@ use Bizbot\Clients\BizbotApiClient;
 /**
  * Class SmsService
  *
- * Handles sending SMS messages via BulkSMSBD or GreenWeb provider.
+ * Handles sending SMS messages via Ecare SMS provider.
  *
  * @package Bizbot\Services
  */
@@ -21,12 +21,7 @@ class SmsService
     /**
      * @var string
      */
-    protected string $provider;
-
-    /**
-     * @var string
-     */
-    protected string $smsApiKey;
+    protected string $smsApiToken;
 
     /**
      * @var string
@@ -34,19 +29,24 @@ class SmsService
     protected string $senderId;
 
     /**
+     * @var string
+     */
+    protected string $smsType;
+
+    /**
      * SmsService constructor.
      *
-     * @param BizbotApiClient $client    Shared API client.
-     * @param string          $provider  SMS provider: 'bulksmsbd' or 'greenweb'.
-     * @param string          $smsApiKey SMS provider API key / token.
-     * @param string          $senderId  Approved sender ID (required for BulkSMSBD).
+     * @param BizbotApiClient $client      Shared API client.
+     * @param string          $smsApiToken Ecare SMS API token.
+     * @param string          $senderId    Ecare sender ID.
+     * @param string          $smsType     Ecare SMS type. Default: plain
      */
-    public function __construct(BizbotApiClient $client, string $provider, string $smsApiKey, string $senderId = '')
+    public function __construct(BizbotApiClient $client, string $smsApiToken, string $senderId, string $smsType = 'plain')
     {
         $this->client = $client;
-        $this->provider = $provider;
-        $this->smsApiKey = $smsApiKey;
+        $this->smsApiToken = $smsApiToken;
         $this->senderId = $senderId;
+        $this->smsType = $smsType;
     }
 
     /**
@@ -64,9 +64,9 @@ class SmsService
         return $this->client->sendSms(
             $phone,
             $message,
-            $this->smsApiKey,
+            $this->smsApiToken,
             $this->senderId,
-            $this->provider
+            $this->smsType
         );
     }
 }

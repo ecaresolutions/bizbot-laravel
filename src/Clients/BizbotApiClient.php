@@ -3,13 +3,13 @@
 namespace Bizbot\Clients;
 
 use GuzzleHttp\Client;
-use GuzzleHttp\Exception\ConnectException;
 use GuzzleHttp\Exception\GuzzleException;
+use GuzzleHttp\Exception\RequestException;
 
 /**
  * Class BizbotApiClient
  *
- * Handles all HTTP communication with the BizBot API and SMS providers
+ * Handles all HTTP communication with the BizBot API and Ecare SMS provider
  * using GuzzleHttp. This replaces WordPress wp_remote_post/wp_remote_get.
  *
  * @package Bizbot\Clients
@@ -47,6 +47,21 @@ class BizbotApiClient
     protected ?int $smsTimeout;
 
     /**
+     * @var string
+     */
+    protected string $smsBaseUrl;
+
+    /**
+     * @var string
+     */
+    protected string $smsSendPath;
+
+    /**
+     * @var string
+     */
+    protected string $smsHttpSendPath;
+
+    /**
      * BizbotApiClient constructor.
      *
      * @param string $apiUrl      BizBot API base URL.
@@ -54,13 +69,19 @@ class BizbotApiClient
      * @param string $channelGuid BizBot WhatsApp channel GUID.
      * @param int    $timeout     HTTP request timeout in seconds.
      * @param int|null $smsTimeout Optional SMS-only timeout in seconds.
+     * @param string $smsBaseUrl  Ecare SMS API base URL.
+     * @param string $smsSendPath Ecare OAuth API send path.
+     * @param string $smsHttpSendPath Ecare HTTP API send path.
      */
     public function __construct(
         string $apiUrl,
         string $apiKey,
         string $channelGuid,
         int $timeout = 15,
-        ?int $smsTimeout = null
+        ?int $smsTimeout = null,
+        string $smsBaseUrl = 'https://send.ecaresms.com',
+        string $smsSendPath = '/api/v3/sms/send',
+        string $smsHttpSendPath = '/api/http/sms/send'
     )
     {
         $this->apiUrl = rtrim($apiUrl, '/');
@@ -68,6 +89,9 @@ class BizbotApiClient
         $this->channelGuid = $channelGuid;
         $this->timeout = $timeout;
         $this->smsTimeout = $smsTimeout;
+        $this->smsBaseUrl = rtrim($smsBaseUrl, '/');
+        $this->smsSendPath = $this->normalizePath($smsSendPath);
+        $this->smsHttpSendPath = $this->normalizePath($smsHttpSendPath);
         $this->http = new Client(['timeout' => $this->timeout]);
     }
 
@@ -122,194 +146,167 @@ class BizbotApiClient
     }
 
     /**
-     * Send an SMS message via BulkSMSBD or GreenWeb provider.
+     * Send an SMS message via Ecare SMS API.
      *
      * @param string $phone      Recipient phone number.
      * @param string $message    Message text to send.
-     * @param string $apiKey     SMS provider API key / token.
-     * @param string $senderId   Sender ID (required for BulkSMSBD).
-     * @param string $provider   SMS provider: 'bulksmsbd' or 'greenweb'.
+     * @param string $apiToken   Ecare SMS API token.
+     * @param string $senderId   Ecare sender ID.
+     * @param string $type       Ecare SMS type. Use "plain" for text.
      * @return array{ok: bool, body?: mixed, error?: string}
      */
-    public function sendSms(string $phone, string $message, string $apiKey, string $senderId = '', string $provider = 'bulksmsbd'): array
+    public function sendSms(string $phone, string $message, string $apiToken, string $senderId, string $type = 'plain'): array
     {
-        if (empty($apiKey)) {
-            return ['ok' => false, 'error' => 'Missing SMS API Key/Token.'];
+        if (empty($apiToken)) {
+            return ['ok' => false, 'error' => 'Missing Ecare SMS API token.'];
         }
 
-        if ($provider === 'bulksmsbd' && empty($senderId)) {
-            return ['ok' => false, 'error' => 'Sender ID is required for BulkSMSBD.'];
+        if (empty($senderId)) {
+            return ['ok' => false, 'error' => 'Missing Ecare SMS sender ID.'];
         }
 
         if (empty($phone)) {
             return ['ok' => false, 'error' => 'Phone number is required.'];
         }
 
+        if (empty($message)) {
+            return ['ok' => false, 'error' => 'Message is required.'];
+        }
+
         $phone = $this->formatPhoneE164($phone);
 
-        if ($provider === 'greenweb') {
-            return $this->sendGreenWeb($phone, $message, $apiKey);
+        $payload = [
+            'recipient' => $phone,
+            'sender_id' => $senderId,
+            'type' => $type,
+            'message' => $message,
+        ];
+
+        $v3Result = $this->sendSmsViaV3($payload, $apiToken);
+        if ($v3Result['ok']) {
+            return $v3Result;
         }
 
-        return $this->sendBulkSmsBd($phone, $message, $apiKey, $senderId);
+        // Fallback for providers/accounts where OAuth path is unavailable.
+        if (($v3Result['status_code'] ?? 0) === 404) {
+            $httpResult = $this->sendSmsViaHttp($payload, $apiToken);
+            if ($httpResult['ok']) {
+                return $httpResult;
+            }
+            return $httpResult;
+        }
+
+        return $v3Result;
     }
 
     /**
-     * Send SMS via BulkSMSBD API.
+     * Send SMS using OAuth v3 endpoint.
      *
-     * @param string $phone    Formatted phone number.
-     * @param string $message  Message text.
-     * @param string $apiKey   BulkSMSBD API key.
-     * @param string $senderId Approved sender ID.
-     * @return array
+     * @param array<string, string> $payload
+     * @param string $apiToken
+     * @return array{ok: bool, body?: mixed, error?: string, response?: mixed, status_code?: int}
      */
-    protected function sendBulkSmsBd(string $phone, string $message, string $apiKey, string $senderId): array
+    protected function sendSmsViaV3(array $payload, string $apiToken): array
     {
-        $httpsUrl = 'https://bulksmsbd.net/api/smsapi?' . http_build_query([
-            'api_key' => $apiKey,
-            'senderid' => $senderId,
-            'number' => $phone,
-            'type' => 'text',
-            'message' => $message,
-        ]);
-        $httpUrl = 'http://bulksmsbd.net/api/smsapi?' . http_build_query([
-            'api_key' => $apiKey,
-            'senderid' => $senderId,
-            'number' => $phone,
-            'type' => 'text',
-            'message' => $message,
-        ]);
-
-        try {
-            $response = $this->http->get($httpsUrl, ['timeout' => $this->smsTimeout ?? $this->timeout]);
-            $statusCode = $response->getStatusCode();
-            $body = json_decode($response->getBody()->getContents(), true);
-
-            // BulkSMSBD returns response_code 202 for success
-            if ($statusCode === 200 && isset($body['response_code']) && (int) $body['response_code'] === 202) {
-                return ['ok' => true, 'body' => $body];
-            }
-
-            $errorMsg = $body['error_message'] ?? 'Unknown error';
-            if (is_array($errorMsg)) {
-                $errorMsg = implode(', ', $errorMsg);
-            }
-
-            if (isset($body['response_code']) && (int) $body['response_code'] !== 202) {
-                $errorMsg = $this->bulkSmsBdErrorMessage((int) $body['response_code']);
-            }
-
-            return ['ok' => false, 'error' => $errorMsg, 'response' => $body];
-
-        } catch (ConnectException $e) {
-            // If HTTPS fails to connect, retry over HTTP once
-            try {
-                $response = $this->http->get($httpUrl, ['timeout' => $this->smsTimeout ?? $this->timeout]);
-                $statusCode = $response->getStatusCode();
-                $body = json_decode($response->getBody()->getContents(), true);
-
-                if ($statusCode === 200 && isset($body['response_code']) && (int) $body['response_code'] === 202) {
-                    return ['ok' => true, 'body' => $body];
-                }
-
-                $errorMsg = $body['error_message'] ?? 'Unknown error';
-                if (is_array($errorMsg)) {
-                    $errorMsg = implode(', ', $errorMsg);
-                }
-
-                if (isset($body['response_code']) && (int) $body['response_code'] !== 202) {
-                    $errorMsg = $this->bulkSmsBdErrorMessage((int) $body['response_code']);
-                }
-
-                return ['ok' => false, 'error' => $errorMsg, 'response' => $body];
-            } catch (GuzzleException $retryException) {
-                return ['ok' => false, 'error' => $retryException->getMessage()];
-            }
-        } catch (GuzzleException $e) {
-            return ['ok' => false, 'error' => $e->getMessage()];
-        }
+        return $this->performSmsRequest(
+            $this->smsBaseUrl . $this->smsSendPath,
+            [
+                'Authorization' => 'Bearer ' . $apiToken,
+                'Content-Type' => 'application/json',
+                'Accept' => 'application/json',
+            ],
+            $payload
+        );
     }
 
     /**
-     * Send SMS via GreenWeb API.
+     * Send SMS using HTTP endpoint.
      *
-     * @param string $phone   Formatted phone number.
-     * @param string $message Message text.
-     * @param string $token   GreenWeb token.
-     * @return array
+     * @param array<string, string> $payload
+     * @param string $apiToken
+     * @return array{ok: bool, body?: mixed, error?: string, response?: mixed, status_code?: int}
      */
-    protected function sendGreenWeb(string $phone, string $message, string $token): array
+    protected function sendSmsViaHttp(array $payload, string $apiToken): array
     {
-        $httpsUrl = 'https://api.greenweb.com.bd/api.php?json';
-        $httpUrl = 'http://api.greenweb.com.bd/api.php?json';
+        $httpPayload = $payload;
+        $httpPayload['api_token'] = $apiToken;
 
+        return $this->performSmsRequest(
+            $this->smsBaseUrl . $this->smsHttpSendPath,
+            [
+                'Content-Type' => 'application/json',
+                'Accept' => 'application/json',
+            ],
+            $httpPayload
+        );
+    }
+
+    /**
+     * Execute SMS request and normalize success/error structure.
+     *
+     * @param string $endpoint
+     * @param array<string, string> $headers
+     * @param array<string, string> $payload
+     * @return array{ok: bool, body?: mixed, error?: string, response?: mixed, status_code?: int}
+     */
+    protected function performSmsRequest(string $endpoint, array $headers, array $payload): array
+    {
         try {
-            $response = $this->http->post($httpsUrl, [
-                'form_params' => [
-                    'to' => $phone,
-                    'message' => $message,
-                    'token' => $token,
-                ],
+            $response = $this->http->post($endpoint, [
+                'headers' => $headers,
+                'json' => $payload,
                 'timeout' => $this->smsTimeout ?? $this->timeout,
             ]);
 
-            $rawBody = $response->getBody()->getContents();
-            $json = json_decode($rawBody, true);
+            $statusCode = $response->getStatusCode();
+            $body = json_decode($response->getBody()->getContents(), true);
 
-            if (is_array($json)) {
-                $first = is_array($json[0] ?? null) ? $json[0] : $json;
-                $status = strtoupper($first['status'] ?? '');
-
-                if ($status === 'SENT' || $status === 'OK') {
-                    return ['ok' => true, 'body' => $json];
+            if ($statusCode >= 200 && $statusCode < 300 && is_array($body)) {
+                $status = strtolower((string) ($body['status'] ?? ''));
+                if ($status === 'success') {
+                    return ['ok' => true, 'body' => $body, 'status_code' => $statusCode];
                 }
-
-                return ['ok' => false, 'error' => $status ?: 'API Error', 'response' => $json];
             }
 
-            if (stripos($rawBody, 'Ok') !== false || stripos($rawBody, 'SENT') !== false) {
-                return ['ok' => true, 'body' => $rawBody];
-            }
+            $errorMsg = is_array($body)
+                ? (string) ($body['message'] ?? $body['error'] ?? 'Unexpected SMS API response.')
+                : 'Unexpected SMS API response.';
 
-            return ['ok' => false, 'error' => $rawBody ?: 'Empty response from GreenWeb'];
+            return ['ok' => false, 'error' => "HTTP {$statusCode}: {$errorMsg}", 'response' => $body, 'status_code' => $statusCode];
+        } catch (RequestException $e) {
+            $response = $e->getResponse();
+            $statusCode = $response ? $response->getStatusCode() : 0;
+            $rawBody = $response ? $response->getBody()->getContents() : '';
+            $body = json_decode($rawBody, true);
+            $errorMsg = is_array($body)
+                ? (string) ($body['message'] ?? $body['error'] ?? $e->getMessage())
+                : ($rawBody !== '' ? $rawBody : $e->getMessage());
 
-        } catch (ConnectException $e) {
-            // If HTTPS fails to connect, retry over HTTP once
-            try {
-                $response = $this->http->post($httpUrl, [
-                    'form_params' => [
-                        'to' => $phone,
-                        'message' => $message,
-                        'token' => $token,
-                    ],
-                    'timeout' => $this->smsTimeout ?? $this->timeout,
-                ]);
-
-                $rawBody = $response->getBody()->getContents();
-                $json = json_decode($rawBody, true);
-
-                if (is_array($json)) {
-                    $first = is_array($json[0] ?? null) ? $json[0] : $json;
-                    $status = strtoupper($first['status'] ?? '');
-
-                    if ($status === 'SENT' || $status === 'OK') {
-                        return ['ok' => true, 'body' => $json];
-                    }
-
-                    return ['ok' => false, 'error' => $status ?: 'API Error', 'response' => $json];
-                }
-
-                if (stripos($rawBody, 'Ok') !== false || stripos($rawBody, 'SENT') !== false) {
-                    return ['ok' => true, 'body' => $rawBody];
-                }
-
-                return ['ok' => false, 'error' => $rawBody ?: 'Empty response from GreenWeb'];
-            } catch (GuzzleException $retryException) {
-                return ['ok' => false, 'error' => $retryException->getMessage()];
-            }
+            return [
+                'ok' => false,
+                'error' => ($statusCode > 0 ? "HTTP {$statusCode}: " : '') . $errorMsg,
+                'response' => $body,
+                'status_code' => $statusCode,
+            ];
         } catch (GuzzleException $e) {
             return ['ok' => false, 'error' => $e->getMessage()];
         }
+    }
+
+    /**
+     * Ensure endpoint paths always start with "/".
+     *
+     * @param string $path
+     * @return string
+     */
+    protected function normalizePath(string $path): string
+    {
+        $trimmed = trim($path);
+        if ($trimmed === '') {
+            return '/';
+        }
+
+        return '/' . ltrim($trimmed, '/');
     }
 
     /**
@@ -336,27 +333,4 @@ class BizbotApiClient
         return $phone;
     }
 
-    /**
-     * Get human-readable error message from BulkSMSBD response code.
-     *
-     * @param int $code Response code.
-     * @return string   Error message.
-     */
-    protected function bulkSmsBdErrorMessage(int $code): string
-    {
-        $errors = [
-            202 => 'SMS sent successfully',
-            1002 => 'Sender ID not correct / Sender ID not approved',
-            1003 => 'API key is not correct',
-            1004 => 'Phone number is not correct',
-            1005 => 'Internal error',
-            1006 => 'Balance not available',
-            1007 => 'Message too long or contains invalid characters',
-            1008 => 'Number is blacklisted',
-            1009 => 'Duplicate message content within short time',
-            1010 => 'Message rate limit exceeded',
-        ];
-
-        return $errors[$code] ?? "Unknown error (code: {$code})";
-    }
 }

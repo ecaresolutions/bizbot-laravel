@@ -38,10 +38,13 @@ BIZBOT_API_URL=https://api.bizbot.one
 BIZBOT_API_KEY=your_bizbot_api_key_here
 BIZBOT_CHANNEL_GUID=your_channel_guid_here
 
-# SMS Provider: bulksmsbd or greenweb
-BIZBOT_SMS_PROVIDER=bulksmsbd
-BIZBOT_SMS_API_KEY=your_sms_api_key_here
-BIZBOT_SMS_SENDER_ID=YourSenderId   # Required for BulkSMSBD only
+# Ecare SMS API
+BIZBOT_SMS_BASE_URL=https://send.ecaresms.com
+BIZBOT_SMS_SEND_PATH=/api/v3/sms/send
+BIZBOT_SMS_HTTP_SEND_PATH=/api/http/sms/send
+BIZBOT_SMS_API_TOKEN=your_ecare_sms_api_token_here
+BIZBOT_SMS_SENDER_ID=YourSenderId
+BIZBOT_SMS_TYPE=plain
 
 # HTTP timeout in seconds (default: 15)
 # Applied to both WhatsApp and SMS requests
@@ -142,14 +145,15 @@ The package automatically handles Bangladesh phone number formats:
 
 ---
 
-## Supported SMS Providers
+## SMS Provider
 
-Note: The package prefers HTTPS for SMS providers. If HTTPS cannot be established, it will retry once over HTTP.
+This package uses **Ecare SMS API v3** for SMS delivery.
+It sends SMS using:
 
-| Provider  | Key constant | Notes                         |
-|-----------|--------------|-------------------------------|
-| BulkSMSBD | `bulksmsbd`   | Requires Sender ID            |
-| GreenWeb  | `greenweb`    | Token-based, no Sender ID     |
+- Endpoint: `POST /api/v3/sms/send`
+- Fallback endpoint (auto on 404): `POST /api/http/sms/send`
+- Auth header: `Authorization: Bearer {BIZBOT_SMS_API_TOKEN}`
+- Payload fields: `recipient`, `sender_id`, `type`, `message`
 
 ---
 

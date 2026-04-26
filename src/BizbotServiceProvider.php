@@ -43,7 +43,10 @@ class BizbotServiceProvider extends ServiceProvider
                 $cfg['api_key'] ?? '',
                 $cfg['channel_guid'] ?? '',
                 (int) ($cfg['timeout'] ?? 15),
-                $smsTimeout
+                $smsTimeout,
+                $sms['base_url'] ?? 'https://send.ecaresms.com',
+                $sms['send_path'] ?? '/api/v3/sms/send',
+                $sms['http_send_path'] ?? '/api/http/sms/send'
             );
         });
 
@@ -60,9 +63,9 @@ class BizbotServiceProvider extends ServiceProvider
 
             return new SmsService(
                 $app->make(BizbotApiClient::class),
-                $sms['provider'] ?? 'bulksmsbd',
-                $sms['api_key'] ?? '',
-                $sms['sender_id'] ?? ''
+                $sms['api_token'] ?? '',
+                $sms['sender_id'] ?? '',
+                $sms['type'] ?? 'plain'
             );
         });
 

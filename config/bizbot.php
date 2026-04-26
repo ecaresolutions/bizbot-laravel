@@ -32,12 +32,15 @@ return [
     |--------------------------------------------------------------------------
     | SMS Configuration
     |--------------------------------------------------------------------------
-    | SMS provider settings. Supported: "bulksmsbd", "greenweb"
+    | Ecare SMS settings.
     */
     'sms' => [
-        'provider' => env('BIZBOT_SMS_PROVIDER', 'bulksmsbd'),
-        'api_key' => env('BIZBOT_SMS_API_KEY'),
-        'sender_id' => env('BIZBOT_SMS_SENDER_ID'), // Required for BulkSMSBD
+        'base_url' => env('BIZBOT_SMS_BASE_URL', 'https://send.ecaresms.com'),
+        'send_path' => env('BIZBOT_SMS_SEND_PATH', '/api/v3/sms/send'),
+        'http_send_path' => env('BIZBOT_SMS_HTTP_SEND_PATH', '/api/http/sms/send'),
+        'api_token' => env('BIZBOT_SMS_API_TOKEN'),
+        'sender_id' => env('BIZBOT_SMS_SENDER_ID'),
+        'type' => env('BIZBOT_SMS_TYPE', 'plain'),
         'timeout' => env('BIZBOT_SMS_TIMEOUT'), // Optional: overrides global timeout
     ],
 
